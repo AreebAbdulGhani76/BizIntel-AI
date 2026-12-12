@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "bizintel-backend",
+      "runtimeExecutable": "D:/BizIntel_AI/backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "main:app", "--port", "8010", "--app-dir", "D:/BizIntel_AI/backend"],
+      "cwd": "D:/BizIntel_AI/backend",
+      "port": 8010
+    },
+    {
+      "name": "bizintel-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--prefix", "D:/BizIntel_AI/frontend"],
+      "cwd": "D:/BizIntel_AI/frontend",
+      "port": 3010
+    }
+  ]
+}
