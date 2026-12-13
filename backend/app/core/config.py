@@ -26,6 +26,17 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     frontend_url: str = "http://localhost:3010"
 
+    @field_validator("cors_origins")
+    @classmethod
+    def _normalize_origins(cls, v: str) -> str:
+        # Browsers send the Origin header as scheme://host with no trailing slash; match that exactly.
+        return ",".join(_with_scheme(o) for o in v.split(",") if o.strip())
+
+    @field_validator("frontend_url")
+    @classmethod
+    def _normalize_frontend_url(cls, v: str) -> str:
+        return _with_scheme(v)
+
     @field_validator("database_url")
     @classmethod
     def _use_psycopg_driver(cls, v: str) -> str:
@@ -34,6 +45,14 @@ class Settings(BaseSettings):
             if v.startswith(prefix):
                 return "postgresql+psycopg://" + v[len(prefix):]
         return v
+
+
+def _with_scheme(url: str) -> str:
+    """'my-app.vercel.app/' -> 'https://my-app.vercel.app' (localhost defaults to http)."""
+    url = url.strip().rstrip("/")
+    if url and "://" not in url:
+        url = ("http://" if url.startswith(("localhost", "127.0.0.1")) else "https://") + url
+    return url
 
 
 @lru_cache

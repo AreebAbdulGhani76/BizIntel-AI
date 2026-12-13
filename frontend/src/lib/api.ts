@@ -1,4 +1,10 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8010";
+/** Backend base URL. Tolerates a missing scheme or trailing slash in NEXT_PUBLIC_API_URL. */
+export const API_URL = (() => {
+  let url = (process.env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
+  if (!url) return "http://localhost:8010";
+  if (!/^https?:\/\//.test(url)) url = (/^(localhost|127\.0\.0\.1)/.test(url) ? "http://" : "https://") + url;
+  return url;
+})();
 
 export type ColumnMeta = {
   name: string; kind: "numeric" | "categorical" | "date" | "text"; dtype: string;
