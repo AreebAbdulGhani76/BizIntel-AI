@@ -7,11 +7,18 @@ looks at your dataset, decides which specialist agents the question needs, runs 
 reviews what they found, and turns the approved findings into a report with charts and a PDF export.
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.167-009688?logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agents-1C3C3C)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white)
 ![Groq](https://img.shields.io/badge/LLM-Groq-F55036)
+![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)
+
+**Live demo:** [bizintel-ai-swart.vercel.app](https://bizintel-ai-swart.vercel.app) ·
+**API:** [biz-intel-ai-indol.vercel.app/docs](https://biz-intel-ai-indol.vercel.app/docs)
+
+> The demo runs on free tiers (Vercel Hobby, Neon, Groq). An analysis takes 1–3 minutes, and the
+> first request after a quiet period can be slow while the database wakes up.
 
 ---
 
@@ -194,6 +201,21 @@ Both apps deploy to **Vercel** as two projects from this repository. The databas
    `NEXT_PUBLIC_API_URL` to the backend URL (no trailing slash). The value is built into the bundle,
    so redeploy if it changes.
 3. **CORS.** Set `CORS_ORIGINS` and `FRONTEND_URL` on the backend project to the frontend URL and redeploy.
+
+**Checklist** (each of these caused a real issue during the first deployment):
+
+- Use each project's **production domain** (Settings → Domains), not a per-deployment URL; those
+  change on every deploy.
+- Write URLs as `https://name.vercel.app`, with the scheme and no trailing slash. The backend and
+  frontend now add a missing `https://` themselves, but CORS matches origins exactly.
+- Store `NEXT_PUBLIC_API_URL` as a **Config** variable, not a Secret. It is public by design
+  (the browser needs it), and Vercel rejects `NEXT_PUBLIC_` variables stored as Secrets.
+- `NEXT_PUBLIC_*` values are read at build time: **redeploy** the frontend after changing it.
+- Set the backend's **Function Region** (Settings → Functions) to the database's region
+  (`sin1` for a Neon project in `ap-southeast-1`). Each analysis makes many database writes.
+- Fluid Compute must stay enabled; it gives functions the 300 s limit the analysis needs.
+- Check the backend at `/api/health` (`"database": true, "llm_configured": true`). Its `/` only
+  redirects to the frontend, and `/health` or `/api` on their own return 404.
 
 **How it runs serverless.** Uploaded CSVs are stored in the `datasets` table, so any function instance
 can load them. `POST /api/analyses` only creates the analysis; the frontend then calls
