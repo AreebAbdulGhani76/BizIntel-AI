@@ -1,7 +1,6 @@
 # Render Blueprint for the BizIntel AI backend (FastAPI).
-# Keep it to ONE instance: uploaded CSVs live in process memory and analyses run in
-# background threads. The free plan sleeps after 15 idle minutes and forgets uploaded CSVs;
-# switch plan to "starter" for an always-on server.
+# Optional: the main deployment target is Vercel (see README). The free plan sleeps after
+# 15 idle minutes; switch plan to "starter" for an always-on server.
 services:
   - type: web
     name: bizintel-backend

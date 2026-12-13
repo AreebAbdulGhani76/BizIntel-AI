@@ -51,6 +51,7 @@ export function nowMessage(a: Analysis): string {
   const revising = running.some((r) => r.assigned_task?.revision);
   switch (a.status) {
     case "pending":
+    case "starting":
     case "inspecting": return "Reading the dataset: detecting column types, dates and monetary columns.";
     case "planning": return "The Supervisor is reading your objective and choosing which specialist agents to involve.";
     case "analyzing":

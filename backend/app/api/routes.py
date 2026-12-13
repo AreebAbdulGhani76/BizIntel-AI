@@ -1,8 +1,7 @@
 import json
-import threading
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
@@ -26,7 +25,7 @@ async def upload_dataset(file: UploadFile = File(...), db: Session = Depends(get
     except CSVValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     meta = extract_metadata(df)
-    ds = Dataset(filename=file.filename, columns=meta, row_count=meta["row_count"])
+    ds = Dataset(filename=file.filename, columns=meta, row_count=meta["row_count"], content=content)
     db.add(ds)
     db.commit()
     db.refresh(ds)
@@ -37,23 +36,47 @@ async def upload_dataset(file: UploadFile = File(...), db: Session = Depends(get
 
 @router.get("/datasets", response_model=list[DatasetOut])
 def list_datasets(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Dataset).order_by(Dataset.id.desc())).all()
+    rows = db.execute(select(Dataset, Dataset.content.is_not(None).label("stored"))
+                      .order_by(Dataset.id.desc())).all()
+    # `in_memory` keeps its old name for the frontend; it now means "can be analysed".
     return [DatasetOut(id=d.id, filename=d.filename, columns=d.columns, row_count=d.row_count,
-                       created_at=d.created_at, in_memory=dataset_store.has(d.id)) for d in rows]
+                       created_at=d.created_at, in_memory=stored) for d, stored in rows]
 
 
 @router.post("/analyses", response_model=AnalysisCreated, status_code=202)
 def create_analysis(body: AnalysisCreate, db: Session = Depends(get_db)):
-    ds = db.get(Dataset, body.dataset_id)
-    if not ds:
+    """Create a pending analysis. The client then calls POST /analyses/{id}/run to execute it."""
+    row = db.execute(select(Dataset.id, Dataset.content.is_not(None).label("stored"))
+                     .where(Dataset.id == body.dataset_id)).first()
+    if not row:
         raise HTTPException(404, "Dataset not found.")
-    if not dataset_store.has(ds.id):
-        raise HTTPException(409, "Dataset is not in memory (backend restarted). Please re-upload the CSV.")
-    a = Analysis(dataset_id=ds.id, objective=body.objective.strip(), status="pending")
+    if not row.stored:
+        raise HTTPException(409, "This dataset's file is not stored on the server. Please re-upload the CSV.")
+    a = Analysis(dataset_id=row.id, objective=body.objective.strip(), status="pending")
     db.add(a)
     db.commit()
-    threading.Thread(target=run_analysis, args=(a.id, ds.id, ds.filename, a.objective), daemon=True).start()
     return AnalysisCreated(analysis_id=a.id, status=a.status)
+
+
+@router.post("/analyses/{analysis_id}/run", response_model=AnalysisCreated)
+def execute_analysis(analysis_id: int, db: Session = Depends(get_db)):
+    """Run a pending analysis to completion inside this request.
+
+    The work happens in the request (not a background thread) so it also works on serverless
+    hosts, which stop a function once it has responded. The client keeps this request open and
+    polls GET /analyses/{id} for progress meanwhile."""
+    # Claim the run atomically so a retried or duplicate call can't start it twice.
+    claimed = db.execute(update(Analysis).where(Analysis.id == analysis_id, Analysis.status == "pending")
+                         .values(status="starting")).rowcount
+    db.commit()
+    if not claimed:
+        if not db.get(Analysis, analysis_id):
+            raise HTTPException(404, "Analysis not found.")
+        raise HTTPException(409, "This analysis has already been started.")
+    a = db.scalar(select(Analysis).where(Analysis.id == analysis_id).options(selectinload(Analysis.dataset)))
+    run_analysis(a.id, a.dataset_id, a.dataset.filename, a.objective)
+    db.expire_all()
+    return AnalysisCreated(analysis_id=analysis_id, status=db.get(Analysis, analysis_id).status)
 
 
 def _runs_out(runs: list[AgentRun]) -> list[AgentRunOut]:
@@ -80,8 +103,23 @@ def _analysis_out(a: Analysis, include_agents: bool) -> AnalysisOut:
                        has_report=a.report is not None)
 
 
+ACTIVE_STATUSES = ("pending", "starting", "inspecting", "planning", "analyzing", "reviewing", "strategizing",
+                   "finalizing")
+
+
+def _fail_stale_runs(db: Session) -> None:
+    """Mark runs that can no longer finish as failed, so the UI doesn't wait on them forever."""
+    db.execute(text(
+        "UPDATE analyses SET status = 'failed', supervisor_plan = COALESCE(supervisor_plan, '{}'::jsonb) "
+        "|| jsonb_build_object('error', 'The analysis did not finish in time. Please run it again.') "
+        "WHERE status = ANY(:active) AND created_at < now() - make_interval(mins => :mins)"),
+        {"active": list(ACTIVE_STATUSES), "mins": get_settings().stale_run_minutes})
+    db.commit()
+
+
 @router.get("/analyses", response_model=list[AnalysisOut])
 def list_analyses(db: Session = Depends(get_db)):
+    _fail_stale_runs(db)
     rows = db.scalars(select(Analysis).order_by(Analysis.id.desc()).limit(100).options(
         selectinload(Analysis.dataset), selectinload(Analysis.report))).all()
     return [_analysis_out(a, include_agents=False) for a in rows]
@@ -89,6 +127,7 @@ def list_analyses(db: Session = Depends(get_db)):
 
 @router.get("/analyses/{analysis_id}", response_model=AnalysisOut)
 def get_analysis(analysis_id: int, db: Session = Depends(get_db)):
+    _fail_stale_runs(db)
     return _analysis_out(_load_analysis(db, analysis_id), include_agents=True)
 
 

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,6 +17,9 @@ class Dataset(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     columns: Mapped[dict] = mapped_column(JSONB, nullable=False)
     row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Raw CSV bytes, so any server instance can load the dataset (serverless hosts share no memory).
+    # Deferred: only loaded when a dataset is actually analysed.
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     analyses: Mapped[list["Analysis"]] = relationship(back_populates="dataset")

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     max_rows: int = 200_000
     max_columns: int = 200
     dataset_cache_size: int = 20
+    # An analysis still running after this long is marked failed (e.g. its serverless function hit its time limit).
+    stale_run_minutes: int = 10
 
     cors_origins: str = "http://localhost:3000"
     frontend_url: str = "http://localhost:3010"

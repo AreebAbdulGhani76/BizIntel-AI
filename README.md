@@ -6,7 +6,7 @@ BizIntel AI is a multi-agent business intelligence app. A supervisor agent built
 looks at your dataset, decides which specialist agents the question needs, runs them in parallel,
 reviews what they found, and turns the approved findings into a report with charts and a PDF export.
 
-![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-agents-1C3C3C)
 ![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
@@ -36,6 +36,8 @@ reviews what they found, and turns the approved findings into a report with char
 - **Numbers you can trust.** Every figure comes from a fixed set of tested Pandas tools. The LLM picks
   tools and columns and explains the results, but never writes or runs code or SQL.
 - **Privacy by design.** Raw rows never reach the LLM. It only sees summaries and tool output.
+- **Serverless-ready.** Datasets are stored in PostgreSQL and each analysis runs inside one request,
+  so frontend and backend both deploy on Vercel's free plan.
 - **Built-in review step.** The supervisor checks the analysts' findings and can send work back once
   for revision before anything reaches the report.
 - **Live agent activity.** The UI shows the plan, which agents are running, and their progress.
@@ -75,7 +77,7 @@ are dispatched with LangGraph `Send`, so they run in parallel.
 | Backend | FastAPI, LangGraph, LangChain, Pandas, NumPy, SQLAlchemy 2, ReportLab |
 | LLM | Groq (`openai/gpt-oss-120b`, with `openai/gpt-oss-20b` as fallback) |
 | Database | PostgreSQL on Neon |
-| Hosting | Vercel (frontend), Render (backend) |
+| Hosting | Vercel (frontend and backend) |
 
 ## Project structure
 
@@ -100,7 +102,8 @@ BizIntel_AI/
 │       ├── components/
 │       └── lib/api.ts    # API client
 ├── docs/                 # design docs and sample datasets
-└── render.yaml           # Render blueprint for the backend
+├── deploy/huggingface/   # optional: backend as a Hugging Face Space
+└── render.yaml           # optional: backend on Render
 ```
 
 ## Getting started
@@ -147,6 +150,7 @@ FRONTEND_URL=http://localhost:3010
 | `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:3000` |
 | `FRONTEND_URL` | Where `/` on the API redirects to | `http://localhost:3010` |
 | `MAX_UPLOAD_MB` / `MAX_ROWS` | CSV limits | `10` / `200000` |
+| `STALE_RUN_MINUTES` | Mark runs still going after this long as failed | `10` |
 
 Create the tables (safe to re-run, all statements use `IF NOT EXISTS`):
 
@@ -175,22 +179,31 @@ Open http://localhost:3010. Sample CSVs to try are in [`docs/sample_data/`](docs
 
 ## Deployment
 
-| Part | Platform | Notes |
-|---|---|---|
-| Database | Neon | Run `sql/schema.sql` once on the production branch |
-| Backend | Render | Uses [`render.yaml`](render.yaml). Must be a **single, always-on instance** (see below). |
-| Frontend | Vercel | Root directory `frontend` |
+Both apps deploy to **Vercel** as two projects from this repository. The database stays on Neon.
 
-**Backend (Render).** New → Blueprint → select this repo. Set `DATABASE_URL`, `GROQ_API_KEY`,
-`CORS_ORIGINS` and `FRONTEND_URL` (the last two are your Vercel URL).
+| Part | Where | Root directory | Environment variables |
+|---|---|---|---|
+| Database | Neon | — | Run `backend/sql/schema.sql` once (safe to re-run; it also upgrades older databases) |
+| Backend | Vercel | `backend` | `DATABASE_URL`, `GROQ_API_KEY`, `CORS_ORIGINS`, `FRONTEND_URL` |
+| Frontend | Vercel | `frontend` | `NEXT_PUBLIC_API_URL` |
 
-**Frontend (Vercel).** Import the repo, set the root directory to `frontend`, and add
-`NEXT_PUBLIC_API_URL` with your Render URL. This value is built into the bundle, so redeploy if it changes.
+1. **Backend.** Vercel → Add New → Project → import this repo → set Root Directory to `backend`.
+   Vercel detects FastAPI from `main.py` and `requirements.txt`. Add the variables above, deploy, and
+   check `https://<backend>.vercel.app/api/health`.
+2. **Frontend.** Import the repo again as a second project with Root Directory `frontend` and set
+   `NEXT_PUBLIC_API_URL` to the backend URL (no trailing slash). The value is built into the bundle,
+   so redeploy if it changes.
+3. **CORS.** Set `CORS_ORIGINS` and `FRONTEND_URL` on the backend project to the frontend URL and redeploy.
 
-> **Why not serverless for the backend?** Uploaded datasets are cached in process memory and
-> analyses run in background threads. Serverless platforms stop the process after each response,
-> and multiple instances wouldn't share the cache. Render's free plan also sleeps after 15 idle
-> minutes, which clears uploaded datasets. Use the Starter plan for anything beyond a demo.
+**How it runs serverless.** Uploaded CSVs are stored in the `datasets` table, so any function instance
+can load them. `POST /api/analyses` only creates the analysis; the frontend then calls
+`POST /api/analyses/{id}/run`, which runs the whole agent graph inside that request (Vercel Hobby
+allows up to 300 s; a typical run takes 1–3 min) while the UI polls for progress. Runs that never
+finish are marked failed after `STALE_RUN_MINUTES` (default 10).
+
+The backend also runs anywhere a normal Python server runs: [`render.yaml`](render.yaml) for Render,
+[`backend/Procfile`](backend/Procfile) for Railway/Heroku-style hosts, and
+[`deploy/huggingface`](deploy/huggingface) for a Hugging Face Docker Space.
 
 ## API reference
 
@@ -198,7 +211,8 @@ Open http://localhost:3010. Sample CSVs to try are in [`docs/sample_data/`](docs
 |---|---|---|
 | `POST` | `/api/datasets/upload` | Upload a CSV (multipart `file`). Returns metadata and a preview. |
 | `GET` | `/api/datasets` | Dataset history |
-| `POST` | `/api/analyses` | Start an analysis: `{ "dataset_id", "objective" }` → `202` with `analysis_id` |
+| `POST` | `/api/analyses` | Create an analysis: `{ "dataset_id", "objective" }` → `202` with `analysis_id` |
+| `POST` | `/api/analyses/{id}/run` | Run a pending analysis to completion (long request; `409` if already started) |
 | `GET` | `/api/analyses` | All analyses |
 | `GET` | `/api/analyses/{id}` | Status, supervisor plan and agent runs |
 | `GET` | `/api/analyses/{id}/agents` | Agent execution history |
@@ -221,9 +235,10 @@ pytest -q
 
 ## Known limitations
 
-- Uploaded CSVs are kept in memory only. After a backend restart, re-upload the dataset before
-  starting a new analysis. Finished reports are stored in PostgreSQL and are not affected.
-- An analysis that is running when the server restarts stays in its last status.
+- An analysis must finish within the host's request time limit (300 s on Vercel Hobby). Slow LLM
+  responses can push a run past it; the run is then marked failed and can be started again.
+- If the browser tab is closed right after creating an analysis, before the run request is sent,
+  the analysis stays queued until it is marked failed.
 - Groq's free tier allows about 8,000 tokens per minute, so one analysis takes roughly 1–3 minutes.
   The client limits itself to 2 concurrent calls and retries after the wait Groq asks for.
 - Progress updates use polling every 2 seconds, not server-sent events.

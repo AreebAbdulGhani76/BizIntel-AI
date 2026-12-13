@@ -60,7 +60,7 @@ def inspect_dataset(state: GraphState) -> dict:
     run_log.set_status(state["analysis_id"], "inspecting")
     df = dataset_store.get(state["dataset_id"])
     if df is None:
-        raise RuntimeError("Dataset is no longer in memory (backend restarted). Please re-upload the CSV.")
+        raise RuntimeError("This dataset's file is not stored on the server. Please re-upload the CSV.")
     return {"metadata": extract_metadata(df), "revision_count": 0}
 
 
@@ -259,7 +259,7 @@ GRAPH = build_graph()
 
 
 def run_analysis(analysis_id: int, dataset_id: int, filename: str, objective: str) -> None:
-    """Entry point executed in a background thread."""
+    """Run the whole graph for one analysis. Called from POST /api/analyses/{id}/run."""
     try:
         GRAPH.invoke({"analysis_id": analysis_id, "dataset_id": dataset_id, "filename": filename,
                       "objective": objective, "results": {}, "finding_ids": {}, "revision_log": []},

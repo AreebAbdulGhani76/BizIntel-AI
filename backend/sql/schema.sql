@@ -7,8 +7,11 @@ CREATE TABLE IF NOT EXISTS datasets (
     filename    VARCHAR(255) NOT NULL,
     columns     JSONB        NOT NULL,
     row_count   INTEGER      NOT NULL,
+    content     BYTEA,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
+-- Upgrade for databases created before the CSV was stored in the table.
+ALTER TABLE datasets ADD COLUMN IF NOT EXISTS content BYTEA;
 
 CREATE TABLE IF NOT EXISTS analyses (
     id              SERIAL PRIMARY KEY,

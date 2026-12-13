@@ -31,6 +31,7 @@ const STATUS: Record<string, { tone: Tone; label: string; icon: React.ElementTyp
   failed: { tone: "bad", label: "Failed", icon: X },
   revision_requested: { tone: "warn", label: "Revision requested", icon: RotateCcw },
   pending: { tone: "neutral", label: "Queued", icon: CircleDashed },
+  starting: { tone: "run", label: "Starting", icon: Loader2, spin: true },
   skipped: { tone: "neutral", label: "Not selected", icon: Minus },
   waiting: { tone: "neutral", label: "Waiting", icon: CircleDashed },
   running: { tone: "run", label: "Running", icon: Loader2, spin: true },

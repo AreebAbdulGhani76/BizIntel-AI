@@ -91,7 +91,7 @@ export default function NewAnalysisPage() {
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         {/* Step 1 ------------------------------------------------------------ */}
         <Panel className="min-w-0">
-          <StepHeader n={1} done={!!dataset} title="Dataset" description="Upload a CSV file. It is profiled in memory and never stored on disk." />
+          <StepHeader n={1} done={!!dataset} title="Dataset" description="Upload a CSV file. It is stored with your analyses so the agents can read it." />
           <div className="space-y-6 px-5 pb-6">
             {!dataset ? (
               <>

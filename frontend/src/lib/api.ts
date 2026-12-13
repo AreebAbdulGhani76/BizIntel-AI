@@ -67,13 +67,21 @@ export const api = {
     fd.append("file", file);
     return request<UploadedDataset>("/api/datasets/upload", { method: "POST", body: fd });
   },
-  startAnalysis: (dataset_id: number, objective: string) =>
-    request<{ analysis_id: number; status: string }>("/api/analyses", {
+  /** Create an analysis, then start running it. The run request stays open until the analysis
+   *  finishes (the backend does the work inside that request so it also works on serverless hosts);
+   *  it is not awaited here. Progress and errors are read by polling `analysis(id)`. */
+  startAnalysis: async (dataset_id: number, objective: string) => {
+    const created = await request<{ analysis_id: number; status: string }>("/api/analyses", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataset_id, objective }),
-    }),
+    });
+    api.runAnalysis(created.analysis_id).catch(() => { /* failures are recorded on the analysis */ });
+    return created;
+  },
+  runAnalysis: (id: number) =>
+    request<{ analysis_id: number; status: string }>(`/api/analyses/${id}/run`, { method: "POST" }),
 };
 
-export const ACTIVE_STATUSES = ["pending", "inspecting", "planning", "analyzing", "reviewing", "strategizing", "finalizing"];
+export const ACTIVE_STATUSES = ["pending", "starting", "inspecting", "planning", "analyzing", "reviewing", "strategizing", "finalizing"];
 export const isActive = (s: string) => ACTIVE_STATUSES.includes(s);
 
 export const AGENT_LABELS: Record<string, string> = {
@@ -104,7 +112,7 @@ export const AGENT_ROLES: Record<string, string> = {
 export function friendlyError(raw?: string | null): string {
   if (!raw) return "Something went wrong.";
   if (/rate.?limit|429/i.test(raw)) return "The AI provider's free-tier rate limit was hit. Wait a minute and run it again.";
-  if (/not (?:in|longer in) memory|re-upload/i.test(raw)) return "The uploaded file was cleared when the server restarted. Upload the CSV again.";
+  if (/not (?:in|longer in) memory|not stored|re-upload/i.test(raw)) return "The file for this dataset isn't stored on the server. Upload the CSV again.";
   if (/tool_use_failed|json_validate_failed|did not match schema/i.test(raw)) return "The AI returned an answer in the wrong format. Running it again usually works.";
   if (/GROQ_API_KEY/i.test(raw)) return "The AI key is missing on the server (GROQ_API_KEY).";
   return raw.length > 160 ? raw.slice(0, 160) + "…" : raw;
